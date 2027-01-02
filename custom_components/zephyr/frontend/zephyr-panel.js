@@ -3749,7 +3749,7 @@ function mt(e, t) {
 	return r && pt.has(r) ? L(t, `ws_errors.${r}`, n.translation_placeholders ?? {}) : n.message ?? String(e);
 }
 // src/build.ts
-var ht = "zephyr-build:3ee5b4886178", gt = ht.slice(13);
+var ht = "zephyr-build:88f614feaf37", gt = ht.slice(13);
 function _t(e) {
 	return !!e && gt !== "dev" && e !== gt;
 }
@@ -25348,9 +25348,10 @@ var $ = class extends w {
 			} catch {}
 		}
 	}
-	async loadSets() {
+	async loadSets(e = !0) {
 		if (this.hass && this.view === "sets") try {
-			this.setsView = await this.hass.callWS({ type: "zephyr/sets" }), this.batteryDays = await this.hass.callWS({ type: "zephyr/battery_days" });
+			if (this.setsView = await this.hass.callWS({ type: "zephyr/sets" }), !e) return;
+			this.batteryDays = await this.hass.callWS({ type: "zephyr/battery_days" });
 		} catch {}
 	}
 	async loadStroom() {
@@ -25577,7 +25578,11 @@ var $ = class extends w {
 		this.view === "sets" ? this.loadSets() : this.view === "settings" ? (this.loadSettings(), this.refreshSets()) : this.view === "savings" ? this.loadSavings() : this.view === "stroom" ? this.loadStroom() : this.view === "diagnostics" ? this.loadEvents() : this.view === "plan" && !this.settingsView && this.loadSettings();
 	}
 	show(e) {
-		this.view = e, window.clearInterval(this.setsTimer), e === "sets" ? (this.loadSets(), this.setsTimer = window.setInterval(() => void this.loadSets(), 1e4)) : e === "settings" ? (this.loadSettings(), this.loadConsumers(), this.refreshSets()) : e === "plan" && !this.settingsView ? this.loadSettings() : e === "savings" ? (this.loadSavings(), this.settingsView || this.loadSettings()) : e === "stroom" ? (this.loadStroom(), this.setsTimer = window.setInterval(() => void this.loadStroom(), 5e3)) : e === "diagnostics" && (this.loadEvents(), this.settingsView || this.loadSettings(), this.setsTimer = window.setInterval(() => void this.loadEvents(), 15e3));
+		if (this.view = e, window.clearInterval(this.setsTimer), e === "sets") {
+			this.loadSets();
+			let e = 0;
+			this.setsTimer = window.setInterval(() => void this.loadSets(++e % 4 == 0), 3e3);
+		} else e === "settings" ? (this.loadSettings(), this.loadConsumers(), this.refreshSets()) : e === "plan" && !this.settingsView ? this.loadSettings() : e === "savings" ? (this.loadSavings(), this.settingsView || this.loadSettings()) : e === "stroom" ? (this.loadStroom(), this.setsTimer = window.setInterval(() => void this.loadStroom(), 5e3)) : e === "diagnostics" && (this.loadEvents(), this.settingsView || this.loadSettings(), this.setsTimer = window.setInterval(() => void this.loadEvents(), 15e3));
 	}
 	link(e) {
 		let t = s({

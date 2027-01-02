@@ -657,10 +657,11 @@ export class ZephyrPanel extends LitElement {
     }
   }
 
-  private async loadSets(): Promise<void> {
+  private async loadSets(days = true): Promise<void> {
     if (!this.hass || this.view !== "sets") return;
     try {
       this.setsView = await this.hass.callWS<SetsView>({ type: "zephyr/sets" });
+      if (!days) return;
       this.batteryDays = await this.hass.callWS<BatteryDaysView>({
         type: "zephyr/battery_days",
       });
@@ -1343,7 +1344,12 @@ export class ZephyrPanel extends LitElement {
     window.clearInterval(this.setsTimer);
     if (view === "sets") {
       void this.loadSets();
-      this.setsTimer = window.setInterval(() => void this.loadSets(), 10_000);
+      // The asked power follows the meter: every 3 s; the days of the battery change slowly.
+      let round = 0;
+      this.setsTimer = window.setInterval(
+        () => void this.loadSets(++round % 4 === 0),
+        3_000,
+      );
     } else if (view === "settings") {
       void this.loadSettings();
       void this.loadConsumers();
