@@ -2577,9 +2577,16 @@ class ZephyrEngine:
             # Flash safety net (PLAN-M4b §2.7): 0 W in RAM instead of standby in flash.
             go_standby = False
             target = 0
+        # Issue #919 (2-1-2027): a set left idle in the charge direction (acMode 1, e.g. after a
+        # recharge) keeps drawing from the grid: ~50 W more, some of it into the battery. Idle goes
+        # with the deliver direction when the set is still in the charge one (same write, no extra).
+        # Only after ZEPHYR's own charging (its last direction), not a direction another system set.
+        to_deliver = {"acMode": int(AcMode.DELIVER)} if state.last_ac_mode is AcMode.CHARGE and r.ac_mode is not AcMode.DELIVER else {}
         if go_standby:
             if not state.standby:
-                commands.append(Command(view.key, standby_command(), "standby"))
+                commands.append(Command(view.key, {**to_deliver, **standby_command()}, "standby"))
+                if to_deliver:
+                    state.last_ac_mode = AcMode.DELIVER
                 self._record(state, "standby", now)
                 self._relay(state, r, 0, now, "standby")
                 state.standby = True
@@ -2595,13 +2602,11 @@ class ZephyrEngine:
             return
         direction = AcMode.CHARGE if target > 0 else AcMode.DELIVER if target < 0 else None
         include_ac = direction is not None and (direction is not state.last_ac_mode or state.standby or r.ac_mode is not direction)
-        commands.append(
-            Command(
-                view.key,
-                power_command(target, include_ac_mode=include_ac, charge_max=r.charge_max_limit, deliver_max=r.inverse_max_power),
-                "power",
-            )
-        )
+        props = power_command(target, include_ac_mode=include_ac, charge_max=r.charge_max_limit, deliver_max=r.inverse_max_power)
+        if target == 0 and to_deliver:
+            props = {**to_deliver, **props}  # issue #919: 0 W in the deliver direction
+            direction = AcMode.DELIVER
+        commands.append(Command(view.key, props, "power"))
         self._record(state, "power", now)
         self._relay(state, r, (target > 0) - (target < 0), now, "stop")
         if direction is not None:

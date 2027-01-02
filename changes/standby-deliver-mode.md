@@ -1,0 +1,3 @@
+### After charging, a set goes idle in the deliver direction
+
+After ZEPHYR had a set charge (for example a recharge below the minimum, or planned charging) and then set it to 0 W or standby, the set stayed in the charge direction (AC mode *input*). A SolarFlow 2400 AC then kept drawing some 50 W more from the grid, part of it into the battery: the state of charge rose about 1 % every two hours without any planned charging (issue #919). The first idle command after ZEPHYR's own charging now also sets the deliver direction, in the same write, so no extra flash write. A direction set by another system is left alone, and the next charge command sets the charge direction again as before.
