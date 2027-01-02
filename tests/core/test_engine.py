@@ -10,6 +10,7 @@ import pytest
 
 from conftest import load_fixture
 from zephyr_core.engine import Action, Mode, ReasonCode, SetView, StepResult, ZephyrEngine, recharge_power
+from zephyr_core.models import AcMode
 from zephyr_core.planner import Action as PlanAction
 from zephyr_core.settings import Settings, SettingsError
 from zephyr_core.zensdk import parse_report
@@ -1157,3 +1158,45 @@ def test_a_recharge_that_ends_at_its_target_still_holds() -> None:
     assert _soc_step(e, view, 0, 9.9) is ReasonCode.RECHARGE_MIN
     _soc_step(e, view, 600, 13.0)
     assert e._sets["a"].empty is True
+
+
+def _commands_at(e: ZephyrEngine, view: SetView, t: float, soc: float, grid: float = 300.0) -> list[dict[str, int]]:
+    import dataclasses
+
+    e.p1_reported(t, grid)
+    assert view.report is not None
+    result = e.step(t, [dataclasses.replace(view, report=dataclasses.replace(view.report, soc=soc))])
+    return [c.props for c in result.commands]
+
+
+def test_after_its_own_charging_a_set_goes_idle_in_the_deliver_direction() -> None:
+    """Issue #919: after a recharge the set stayed idle in the charge direction (acMode 1) and drew
+    ~50 W more from the grid, some of it into the battery. Idle now goes with acMode 2, once."""
+    import dataclasses
+
+    e = ZephyrEngine(Settings(min_soc=10, max_soc=95))
+    view = _at_soc(9)
+    assert view.report is not None
+    charging = dataclasses.replace(view, report=dataclasses.replace(view.report, ac_mode=AcMode.CHARGE))
+    first = _commands_at(e, charging, 0, 9.9)
+    assert any(p.get("acMode") == int(AcMode.CHARGE) and p.get("inputLimit", 0) > 0 for p in first)
+    written: list[dict[str, int]] = []
+    for t in range(1, 200, 4):
+        written += _commands_at(e, charging, 600 + t, 13.0)
+    idle = [p for p in written if p.get("inputLimit") == 0 and p.get("outputLimit") == 0]
+    assert idle and idle[0].get("acMode") == int(AcMode.DELIVER)
+    assert sum(1 for p in written if "acMode" in p) == 1  # once, not on every idle write
+
+
+def test_a_charge_direction_set_by_another_system_is_left_alone() -> None:
+    """ZEPHYR only changes the direction after its own charging, not one another controller set."""
+    import dataclasses
+
+    e = ZephyrEngine(Settings(min_soc=10, max_soc=95))
+    view = _at_soc(50)
+    assert view.report is not None
+    other = dataclasses.replace(view, report=dataclasses.replace(view.report, ac_mode=AcMode.CHARGE))
+    written: list[dict[str, int]] = []
+    for t in range(0, 200, 4):
+        written += _commands_at(e, other, t, 50.0, grid=5.0)
+    assert all("acMode" not in p for p in written if p.get("inputLimit") == 0 and p.get("outputLimit") == 0)
