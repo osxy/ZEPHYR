@@ -219,6 +219,22 @@ class ZeroMeterController:
             self._deviation_since = None
         return float(self.setpoint)
 
+    def _battery_while_settling(self, inp: ControllerInput, error: float) -> float | None:
+        """The battery power to correct from while the set is still on its way to the command.
+
+        What the set did at the moment of the P1 value is not known: it lies between the command
+        before, this command and the (lagging) report. The one that asks the smallest correction
+        counts, so what the set is already doing is never corrected twice. None: the
+        command already covers the error; keep waiting.
+        """
+        if not self.wait_for_reach or self.setpoint == 0:
+            return None
+        known = (float(self._prev_setpoint), float(self.setpoint), inp.battery_power)
+        battery = min(known) if error < 0 else max(known)
+        change = battery - error - self.setpoint
+        # Export asks for more charging or less delivering, import for the opposite.
+        return battery if change * error < 0 else None
+
     # --- main step -----------------------------------------------------
 
     def step(self, inp: ControllerInput) -> ControllerOutput:
@@ -288,7 +304,12 @@ class ZeroMeterController:
             worse = abs(error) > abs(self._error_at_command) + 300 or (error < -100 and self.setpoint <= 0)
             if not worse:
                 self._last_demand = demand
-            return self._unchanged(inp, regulated=False, demand=demand)
+                return self._unchanged(inp, regulated=False, demand=demand)
+            bounded = self._battery_while_settling(inp, error)
+            if bounded is None:
+                return self._unchanged(inp, regulated=False, demand=demand)
+            battery = bounded
+            demand = battery - error
 
         low = -deadband
         if slow and target == deliver_target:
