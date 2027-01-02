@@ -147,6 +147,28 @@ def control_loaded(hass: HomeAssistant) -> bool:
     return any(e.state is ConfigEntryState.LOADED for e in hass.config_entries.async_entries(CONTROL_DOMAIN))
 
 
+def control_names(hass: HomeAssistant) -> dict[str, str]:
+    """Load id → the name the user gave the device in ZEPHYR Control (its chargers and climates).
+
+    Control plans a device under its own id (``control_ev``, ``control_climate_…``) and registers it
+    as a large consumer only when it has a kWh counter; without one ZEPHYR has no other name for it.
+    Read from Control's runtime data, which is no contract: anything unexpected is left out."""
+    from homeassistant.config_entries import ConfigEntryState
+
+    names: dict[str, str] = {}
+    for entry in hass.config_entries.async_entries(CONTROL_DOMAIN):
+        if entry.state is not ConfigEntryState.LOADED:
+            continue
+        runtime = getattr(entry, "runtime_data", None)
+        for group, device in (("chargers", "charger"), ("climates", "climate")):
+            runners = getattr(runtime, group, None)
+            for runner in runners.values() if isinstance(runners, dict) else ():
+                load, name = getattr(runner, "load", None), getattr(getattr(runner, device, None), "name", None)
+                if isinstance(load, str) and isinstance(name, str) and name.strip():
+                    names[load] = name.strip()
+    return names
+
+
 def contract_consumers(hass: HomeAssistant, entry: Any) -> list[dict[str, Any]]:
     """``zephyr.get_consumers``: every large consumer (also the second one of a pair on one device),
     with its meters, the HA device of its counter and whether ``register_load`` made it."""

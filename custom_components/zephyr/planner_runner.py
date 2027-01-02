@@ -694,7 +694,11 @@ class PlanRunner(InputsMixin, LearningMixin, DiagnosticsMixin, PlanRunnerBase):
     def _flex_names(self) -> dict[str, str | None]:
         """A flexible load's key → the name of the consumer it belongs to (its ``consumer``, a
         reservation ``reservering_<consumer id>`` made in the panel, or the key itself when it is a
-        consumer's id: ZEPHYR Control plans a registered load under that id, without ``consumer``)."""
+        consumer's id: ZEPHYR Control plans a registered load under that id, without ``consumer``).
+        Without such a consumer: the name of the device in ZEPHYR Control (a charger without a kWh
+        counter is not registered, and showed as ``control_ev``)."""
+        from .control_loads import control_names
+
         flexible, use = self.runtime.flexible, self.runtime.temperature_use
         if flexible is None:
             return {}
@@ -705,11 +709,14 @@ class PlanRunner(InputsMixin, LearningMixin, DiagnosticsMixin, PlanRunnerBase):
         if use is not None:
             names.update({c.id: c.name or names.get(c.id) for c in use.consumers})
         out: dict[str, str | None] = {}
+        in_control = control_names(self.hass)
         for key, req in flexible.requests.items():
             # The key itself first: a plan under a consumer's own id is that consumer.
             consumer = key if names.get(key) else req.consumer or key.removeprefix("reservering_")
             if names.get(consumer):
                 out[key] = names[consumer]
+            elif key in in_control:
+                out[key] = in_control[key]
         return out
 
     def _with_pattern_margin(self, slots: list[Any]) -> list[Any]:

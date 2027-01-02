@@ -1614,6 +1614,25 @@ async def test_fixed_blocks_of_evcc_are_planned_around_and_not_learned_twice(
         names = entry.runtime_data.planner._flex_names()
     assert names.get("reservering_lp") == "Laadpaal"
     assert names.get("airco") == "EV Lader"
+    # A charger of ZEPHYR Control without a kWh counter is no consumer: its name in Control, not
+    # "control_ev"; also in the lists of the plan view.
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    wish = {"load": "control_ev", "energy_kwh": 2.0, "deadline": deadline, "max_w": 3700}
+    await hass.services.async_call(DOMAIN, "plan_flexible", wish, blocking=True, return_response=True)
+    control_entry = MockConfigEntry(domain="zephyr_control", state=ConfigEntryState.LOADED)
+    control_entry.add_to_hass(hass)
+    planner = entry.runtime_data.planner
+    assert "control_ev" not in planner._flex_names()  # no runtime data: no name, no error
+    runner = SimpleNamespace(load="control_ev", charger=SimpleNamespace(name="Tesla lader"))
+    control_entry.runtime_data = SimpleNamespace(chargers={"01ABC": runner}, climates={})
+    own_load = next(f for f in planner.view()["planned_loads"] if f["key"] == "control_ev")
+    assert own_load["name"] == "Tesla lader" and own_load["unknown"] is False
+    # The consumer's name in ZEPHYR wins.
+    with patch.object(control, "consumers", [SimpleNamespace(id="control_ev", name="Laadpaal")]):
+        assert planner._flex_names()["control_ev"] == "Laadpaal"
+    await hass.services.async_call(DOMAIN, "clear_flexible", {"load": "control_ev"}, blocking=True)
     # Appliances are placed on a horizon that has the fixed blocks already (they do not move).
     seen = {s.start: s for s in entry.runtime_data.planner._appliance_inputs[0]}
     assert seen[dt_util.as_utc(start)].excluded_kwh >= 0.92
